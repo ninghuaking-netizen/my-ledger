@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#176b52"><meta name="description" content="简单、离线可用的个人收支记账应用">
+<link rel="manifest" href="manifest.webmanifest">
+<title>随手记账</title>
+<style>
+:root{font-family:system-ui,-apple-system,"PingFang SC",sans-serif;color:#17251f;background:#f3f6f4}
+*{box-sizing:border-box}body{margin:0;max-width:620px;margin:auto;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom)}
+header{padding:22px 4px 14px;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:23px;margin:0}.muted{color:#718078;font-size:13px}
+.card{background:white;border-radius:18px;padding:18px;margin:10px 0;box-shadow:0 3px 14px #173b2810}
+.summary{background:#176b52;color:white}.summary .muted{color:#d5e9df}
+.big{font-size:32px;font-weight:750;margin:5px 0 14px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stats b{display:block;font-size:17px;margin-top:5px}
+.tabs{display:flex;background:#edf2ef;border-radius:12px;padding:4px;gap:4px}.tabs button{flex:1;border:0;background:transparent;padding:11px;border-radius:9px;font-size:15px}.tabs button.active{background:#176b52;color:white}
+label{font-size:13px;color:#637168;display:block;margin:12px 0 6px}
+input,select{width:100%;padding:13px;border:1px solid #dce5df;border-radius:11px;font-size:16px;background:#fff;color:#17251f}
+button.primary{border:0;background:#176b52;color:#fff;border-radius:12px;padding:14px;width:100%;font-size:16px;font-weight:650;margin-top:16px}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:13px 0;border-bottom:1px solid #edf1ee}.row:last-child{border:0}
+.amount{font-weight:700}.income{color:#168451}.expense{color:#29372f}
+.smallbtn{border:1px solid #dce5df;background:white;border-radius:9px;padding:8px 10px;color:#176b52}
+.actions{display:flex;gap:8px;flex-wrap:wrap}.empty{text-align:center;color:#849087;padding:22px 0}
+footer{text-align:center;color:#849087;font-size:12px;padding:12px 0 26px}
+</style></head>
+<body>
+<header><div><h1>随手记账</h1><div class="muted">每一笔收支，都清清楚楚</div></div><button class="smallbtn" id="export">导出 CSV</button></header>
+<section class="card summary">
+ <div class="muted" id="monthLabel">本月结余</div><div class="big" id="balance">¥0.00</div>
+ <div class="stats"><div><span class="muted">收入</span><b id="income">¥0.00</b></div><div><span class="muted">支出</span><b id="expense">¥0.00</b></div><div><span class="muted">记录笔数</span><b id="count">0</b></div></div>
+</section>
+<section class="card">
+ <h3 style="margin:0 0 14px">记一笔</h3>
+ <div class="tabs"><button id="outTab" class="active" type="button">支出</button><button id="inTab" type="button">收入</button></div>
+ <label for="amount">金额（元）</label><input id="amount" inputmode="decimal" type="number" min="0.01" step="0.01" placeholder="输入金额">
+ <label for="category">分类</label><select id="category"></select>
+ <label for="date">日期</label><input id="date" type="date">
+ <label for="note">备注（选填）</label><input id="note" maxlength="80" placeholder="例如：午餐、工资">
+ <button class="primary" id="save">保存记录</button>
+ <div class="muted" id="message" role="status" style="margin-top:9px"></div>
+</section>
+<section class="card">
+ <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">最近记录</h3><button class="smallbtn" id="clear">清空记录</button></div>
+ <div id="records"></div>
+</section>
+<footer>数据仅保存在当前手机浏览器中。建议定期导出 CSV 备份。</footer>
+<script>
+const $=id=>document.getElementById(id);
+const expenseCats=['餐饮','交通','购物','住房','娱乐','医疗','教育','日用品','其他'];
+const incomeCats=['工资','奖金','兼职','投资收益','红包','其他'];
+let type='支出', items=[];
+try{items=JSON.parse(localStorage.getItem('ledger-v1')||'[]')}catch(e){items=[]}
+const today=()=>new Date().toLocaleDateString('en-CA');
+$('date').value=today();
+function setType(t){type=t;$('outTab').classList.toggle('active',t==='支出');$('inTab').classList.toggle('active',t==='收入');$('category').innerHTML=(t==='支出'?expenseCats:incomeCats).map(x=>`<option>${x}</option>`).join('')}
+$('outTab').onclick=()=>setType('支出');$('inTab').onclick=()=>setType('收入');setType(type);
+function fmt(n){return '¥'+Number(n).toFixed(2)}
+function render(){
+ const month=today().slice(0,7), cur=items.filter(x=>x.date.startsWith(month));
+ const inc=cur.filter(x=>x.type==='收入').reduce((a,x)=>a+x.amount,0),out=cur.filter(x=>x.type==='支出').reduce((a,x)=>a+x.amount,0);
+ $('monthLabel').textContent=month+' 结余';$('balance').textContent=fmt(inc-out);$('income').textContent=fmt(inc);$('expense').textContent=fmt(out);$('count').textContent=cur.length;
+ const list=[...items].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id).slice(0,50);
+ $('records').innerHTML=list.length?list.map(x=>`<div class="row"><div><b>${esc(x.category)}</b><div class="muted">${esc(x.date)} · ${esc(x.note||'无备注')}</div></div><div class="amount ${x.type==='收入'?'income':'expense'}">${x.type==='收入'?'+':'−'}${fmt(x.amount)}</div></div>`).join(''):'<div class="empty">还没有记录，添加第一笔收支吧</div>';
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+$('save').onclick=()=>{const amount=Number($('amount').value);if(!Number.isFinite(amount)||amount<=0){$('message').textContent='请输入大于 0 的有效金额。';return}if(!$('date').value){$('message').textContent='请选择日期。';return}
+ items.push({id:Date.now(),type,amount,category:$('category').value,date:$('date').value,note:$('note').value.trim()});localStorage.setItem('ledger-v1',JSON.stringify(items));$('amount').value='';$('note').value='';$('message').textContent='已保存到本机。';render()};
+$('clear').onclick=()=>{if(confirm('确定删除本机保存的全部记账记录？此操作无法撤销。')){items=[];localStorage.setItem('ledger-v1','[]');render()}};
+$('export').onclick=()=>{const rows=[['日期','类型','分类','金额','备注'],...items.map(x=>[x.date,x.type,x.category,x.amount,x.note])];const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='收支记录.csv';a.click();URL.revokeObjectURL(a.href)};
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+render();
+</script></body></html>
